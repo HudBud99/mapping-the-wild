@@ -5,9 +5,6 @@ author: "Jake Hudson"
 date: today
 format:
   html:
-    theme: flatly
-    toc: true
-    code-tools: true
     embed-resources: true
 execute:
   warning: false
@@ -20,14 +17,9 @@ What makes a hike a true five-star hike? And what's the difference between a fiv
 
 Trail apps have thousands of ratings for National Park trails, so I wanted to see if there's a pattern. I used about 3,000 trails and a regression model to see what actually moves the rating once you control for everything else.
 
-What I found:
+Elevation gain ended up being the strongest predictor. It had by far the biggest F-statistic (56, more than triple the next trail feature), so people seem to like earning it or getting somewhere high. Waterfalls were next and add about 0.10 stars. Views depend on the route. On an out-and-back a view adds about 0.16 stars, but on loops and point-to-point trails it doesn't really matter, which makes sense since if you have to walk back the same way you want something good at the turnaround. Loops also beat out-and-backs by about 0.10 stars, and point-to-point trails are the highest rated.
 
-- **Elevation gain is the strongest predictor.** It had by far the biggest F-statistic (56, more than triple the next trail feature). People seem to like earning it or getting somewhere high.
-- **Waterfalls are next.** A waterfall adds about 0.10 stars.
-- **Views depend on the route.** On an out-and-back, a view adds about 0.16 stars. On loops and point-to-point trails it doesn't really matter. If you have to walk back the same way, you want something good at the turnaround.
-- **Loops beat out-and-backs** by about 0.10 stars, and point-to-point trails are the highest rated.
-
-And the best park once everything is adjusted for? **Canyonlands**, even though it's only 6th if you just average the raw ratings.
+And the best park once everything is adjusted for? Canyonlands, even though it's only 6th if you just average the raw ratings.
 
 ## Data and cleaning
 
@@ -42,23 +34,18 @@ trails_raw <- fromJSON("all_trails.json")
 nrow(trails_raw)
 ```
 
-Some cleaning first:
-
-- 116 trails have a rating of 0, but all of them have 0 reviews, so they just haven't been rated yet. Dropped them.
-- 2 trails have a length of 0, which isn't possible. Dropped.
-- A few entries aren't National Parks (like "Clayton Co International Park"). Dropped.
-- Some parks only have 1 or 2 trails, which isn't enough to say anything about the park. I kept parks with at least 10 trails. (This cuts Kenai Fjords and Glacier Bay.)
+Some cleaning first. 116 trails have a rating of 0, but all of them have 0 reviews, so they just haven't been rated yet and I dropped them. 2 trails have a length of 0, which isn't possible, so those went too. A few entries aren't National Parks (like "Clayton Co International Park"), so I dropped those. Some parks also only have 1 or 2 trails, which isn't enough to say anything about the park, so I kept parks with at least 10 trails. This cuts Kenai Fjords and Glacier Bay.
 
 Then I converted length to miles and elevation gain to feet since this is for a US audience, and set up the categorical variables as factors.
 
 ```{r}
-trails <- trails_raw |>
+trails <- trails_raw %>%
   filter(number_of_reviews > 0,
          length_meters > 0,
-         str_detect(park_name, "National Park")) |>
-  group_by(park_name) |>
-  filter(n() >= 10) |>
-  ungroup() |>
+         str_detect(park_name, "National Park")) %>%
+  group_by(park_name) %>%
+  filter(n() >= 10) %>%
+  ungroup() %>%
   mutate(
     length_mi    = length_meters / 1609.344,
     elev_gain_ft = elevation_gain_meters * 3.28084,
@@ -85,13 +72,9 @@ fit <- lm(average_rating ~ park_name + log(length_mi) + log1p(elev_gain_ft) +
 summary(fit)$r.squared
 ```
 
-Why each variable is in there:
+park_name is the main thing I want to compare. Length and elevation gain are in there because how long the trail is and how hard the climb is probably changes how people feel about it. I logged both because a few trails are 200+ miles and it really skews things (log1p handles trails with 0 ft of gain). Difficulty catches stuff like scrambling that length and gain don't, and it's a factor since 1/3/5/7 are labels, not real measurements.
 
-- **park_name**: the main thing I want to compare.
-- **length and elevation gain**: how long and how hard the climb is probably changes how people feel about a trail. I logged both because a few trails are 200+ miles and it really skews things (`log1p` handles trails with 0 ft of gain).
-- **difficulty**: the app's difficulty label catches stuff like scrambling that length and gain don't. It's a factor since 1/3/5/7 are labels, not real measurements.
-- **has_waterfall and has_wildlife**: I want to know what these are worth, and if I left them out, parks with lots of waterfalls would get credit for them in their park score.
-- **route_type * has_views**: an out-and-back makes you walk the same path twice, so a view at the end might matter more there than on a loop where you see new stuff the whole time. The interaction lets the view effect be different for each route type.
+has_waterfall and has_wildlife are in there because I want to know what they're worth, and if I left them out, parks with lots of waterfalls would get credit for them in their park score. Last is route_type * has_views. An out-and-back makes you walk the same path twice, so a view at the end might matter more there than on a loop where you see new stuff the whole time. The interaction lets the view effect be different for each route type.
 
 I didn't include number of reviews because good trails get more reviews, so it's more of a result than a cause.
 
@@ -138,13 +121,9 @@ pairs(emmeans(fit, ~ has_wildlife), reverse = TRUE)
 pairs(emmeans(fit, ~ has_views | route_type), reverse = TRUE)
 ```
 
-Holding everything else constant:
+Holding everything else constant, a waterfall adds about 0.10 stars (p < 0.001). Wildlife adds about 0.03 stars, but that's not significant (p = 0.084), probably because 67% of trails have wildlife so it doesn't make a trail stand out. Views depend on the route because of the interaction. A view adds 0.16 on an out-and-back (p < 0.001), 0.06 on a loop (p = 0.17, not significant), and -0.16 on point-to-point (p = 0.19, not significant).
 
-1. **Waterfall:** +0.10 stars (p < 0.001).
-2. **Wildlife:** +0.03 stars, not significant (p = 0.084). Probably because 67% of trails have wildlife, so it doesn't make a trail stand out.
-3. **View:** depends on the route because of the interaction. +0.16 on an out-and-back (p < 0.001), +0.06 on a loop (p = 0.17, not significant), and -0.16 on point-to-point (p = 0.19, not significant).
-
-**Which landmark wins?** On an out-and-back, a view is the biggest reward at +0.16. But a waterfall is worth about +0.10 on any kind of route, so if I could add one thing to a random trail, I'd pick a waterfall.
+So which landmark wins? On an out-and-back, a view is the biggest reward at +0.16. But a waterfall is worth about +0.10 on any kind of route, so if I could add one thing to a random trail, I'd pick a waterfall.
 
 ## Park leaderboard
 
@@ -152,14 +131,14 @@ Ranking parks by raw average rating isn't fair, since some parks have mostly sho
 
 ```{r}
 #| fig-height: 9
-park_emm <- emmeans(fit, ~ park_name) |>
-  as_tibble() |>
-  arrange(desc(emmean)) |>
+park_emm <- emmeans(fit, ~ park_name) %>%
+  as_tibble() %>%
+  arrange(desc(emmean)) %>%
   mutate(park = str_remove(park_name, " National Park"))
 
-park_emm |>
-  select(park, emmean, lower.CL, upper.CL) |>
-  head(10) |>
+park_emm %>%
+  select(park, emmean, lower.CL, upper.CL) %>%
+  head(10) %>%
   kable(digits = 2, col.names = c("Park", "Adjusted mean", "Lower 95%", "Upper 95%"))
 
 ggplot(park_emm, aes(x = emmean, y = reorder(park, emmean))) +
@@ -170,7 +149,7 @@ ggplot(park_emm, aes(x = emmean, y = reorder(park, emmean))) +
   theme_minimal()
 ```
 
-**Canyonlands is the gold standard** at 4.69 stars. It's only 6th on raw averages, but it moves to the top once you account for the kinds of trails it has. Haleakala has the best raw average and drops to 3rd.
+Canyonlands is the gold standard at 4.69 stars. It's only 6th on raw averages, but it moves to the top once you account for the kinds of trails it has. Haleakala has the best raw average and drops to 3rd.
 
 The top few parks (Canyonlands, Channel Islands, Haleakala) are within a few hundredths of each other and their intervals overlap a lot, so I wouldn't say Canyonlands is clearly better than those two. But the top parks are clearly better than the bottom ones like Mammoth Cave (4.12).
 
@@ -182,18 +161,20 @@ par(mfrow = c(2, 2))
 plot(fit)
 ```
 
-- **Linearity:** looks fine. The red line in Residuals vs Fitted stays pretty flat around 0. The diagonal lines are just because ratings come in half-stars.
-- **Equal variance:** not great. The Scale-Location plot slopes down, so the spread gets smaller for higher ratings. Part of it is that ratings can't go over 5. The other part is that a rating from 3 reviews is a lot noisier than a rating from 300:
+Linearity looks fine. The red line in Residuals vs Fitted stays pretty flat around 0, and the diagonal lines are just because ratings come in half-stars.
+
+Equal variance is not great. The Scale-Location plot slopes down, so the spread gets smaller for higher ratings. Part of it is that ratings can't go over 5. The other part is that a rating from 3 reviews is a lot noisier than a rating from 300:
 
 ```{r}
-trails |>
-  mutate(reviews = cut(number_of_reviews, c(0, 4, 9, 24, 99, Inf))) |>
-  group_by(reviews) |>
+trails %>%
+  mutate(reviews = cut(number_of_reviews, c(0, 4, 9, 24, 99, Inf))) %>%
+  group_by(reviews) %>%
   summarise(n = n(), sd_rating = sd(average_rating))
 ```
 
-- **Normality:** not great either. The Q-Q plot falls off at the bottom because there's a long tail of trails people didn't like and a ceiling at 5 stars. With 3,000+ trails the estimates should still be okay because of the central limit theorem, but I wouldn't use this to predict a single trail.
-- **Independence:** probably not totally met. Trails in the same park share weather and crowds, some trails are basically listed twice (like two versions of the John Muir Trail), and the same people review multiple trails on a trip. So the p-values are probably a little too small.
+Normality isn't great either. The Q-Q plot falls off at the bottom because there's a long tail of trails people didn't like and a ceiling at 5 stars. With 3,000+ trails the estimates should still be okay because of the central limit theorem, but I wouldn't use this to predict a single trail.
+
+Independence is probably not totally met. Trails in the same park share weather and crowds, some trails are basically listed twice (like two versions of the John Muir Trail), and the same people review multiple trails on a trip. So the p-values are probably a little too small.
 
 Since the noisy few-review trails were the biggest issue, I refit the model weighting each trail by its number of reviews to see if the results hold:
 
