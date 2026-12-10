@@ -17,7 +17,7 @@ What makes a hike a true five-star hike? And what's the difference between a fiv
 
 Trail apps have thousands of ratings for National Park trails, so I wanted to see if there's a pattern. I used about 3,000 trails and a regression model to see what actually moves the rating once you control for everything else.
 
-Elevation gain ended up being the strongest predictor. It had by far the biggest F-statistic (56, more than triple the next trail feature), so people seem to like earning it or getting somewhere high. Waterfalls were next and add about 0.10 stars. Views depend on the route. On an out-and-back a view adds about 0.16 stars, but on loops and point-to-point trails it doesn't really matter, which makes sense since if you have to walk back the same way you want something good at the turnaround. Loops also beat out-and-backs by about 0.10 stars, and point-to-point trails are the highest rated.
+Elevation gain ended up being the strongest predictor. It had by far the biggest F-statistic (56, more than triple the next trail feature), so people seem to like earning it or getting somewhere high. Waterfalls were next and add about 0.10 stars. Views depend on the route. On an out-and-back a view adds about 0.16 stars, but on loops and point-to-point trails it doesn't really matter, which makes sense since if you have to walk back the same way you want something good at the turnaround. Loops also beat out-and-backs by about 0.10 stars, and point-to-point trails are the highest rated. Elevation and waterfalls are the results I trust the most, though. The view result is the shakiest once you look at the model's assumptions.
 
 And the best park once everything is adjusted for? Canyonlands, even though it's only 6th if you just average the raw ratings.
 
@@ -28,7 +28,6 @@ library(tidyverse)
 library(jsonlite)
 library(car)
 library(emmeans)
-library(knitr)
 
 trails_raw <- fromJSON("all_trails.json")
 nrow(trails_raw)
@@ -52,9 +51,9 @@ trails <- trails_raw %>%
     park_name    = factor(park_name),
     route_type   = factor(route_type, levels = c("out and back", "loop", "point to point")),
     difficulty   = factor(difficulty_rating),
-    has_waterfall = factor(has_waterfall),
-    has_wildlife  = factor(has_wildlife),
-    has_views     = factor(has_views)
+    has_waterfall = factor(has_waterfall, labels = c("No", "Yes")),
+    has_wildlife  = factor(has_wildlife, labels = c("No", "Yes")),
+    has_views     = factor(has_views, labels = c("No", "Yes"))
   )
 
 nrow(trails)
@@ -138,8 +137,7 @@ park_emm <- emmeans(fit, ~ park_name) %>%
 
 park_emm %>%
   select(park, emmean, lower.CL, upper.CL) %>%
-  head(10) %>%
-  kable(digits = 2, col.names = c("Park", "Adjusted mean", "Lower 95%", "Upper 95%"))
+  head(10)
 
 ggplot(park_emm, aes(x = emmean, y = reorder(park, emmean))) +
   geom_errorbar(aes(xmin = lower.CL, xmax = upper.CL), width = 0, color = "gray60") +
@@ -163,29 +161,14 @@ plot(fit)
 
 Linearity looks fine. The red line in Residuals vs Fitted stays pretty flat around 0, and the diagonal lines are just because ratings come in half-stars.
 
-Equal variance is not great. The Scale-Location plot slopes down, so the spread gets smaller for higher ratings. Part of it is that ratings can't go over 5. The other part is that a rating from 3 reviews is a lot noisier than a rating from 300:
-
-```{r}
-trails %>%
-  mutate(reviews = cut(number_of_reviews, c(0, 4, 9, 24, 99, Inf))) %>%
-  group_by(reviews) %>%
-  summarise(n = n(), sd_rating = sd(average_rating))
-```
+Equal variance is not great. The Scale-Location plot slopes down, so the spread gets smaller for higher ratings. Part of it is that ratings can't go over 5. The other part is that each rating is an average of reviews, and a trail with 3 reviews is going to bounce around a lot more than one with 300.
 
 Normality isn't great either. The Q-Q plot falls off at the bottom because there's a long tail of trails people didn't like and a ceiling at 5 stars. With 3,000+ trails the estimates should still be okay because of the central limit theorem, but I wouldn't use this to predict a single trail.
 
-Independence is probably not totally met. Trails in the same park share weather and crowds, some trails are basically listed twice (like two versions of the John Muir Trail), and the same people review multiple trails on a trip. So the p-values are probably a little too small.
+Independence is probably not totally met. Trails in the same park share weather and crowds, some trails are basically listed twice (like two versions of the John Muir Trail), and the same people review multiple trails on a trip.
 
-Since the noisy few-review trails were the biggest issue, I refit the model weighting each trail by its number of reviews to see if the results hold:
-
-```{r}
-fit_wt <- update(fit, weights = number_of_reviews)
-Anova(fit_wt, type = 2)
-pairs(emmeans(fit_wt, ~ route_type), adjust = "tukey", reverse = TRUE)
-```
-
-Elevation gain and waterfall are still significant (and wildlife actually becomes significant), but the interaction isn't anymore (p = 0.87), and the loop advantage drops to about 0.05 stars and isn't significant either (p = 0.16). So I'm confident about elevation and waterfalls, but less confident about the view/route effect. It might be coming mostly from a small group of out-and-back trails with only a few reviews.
+So what does that mean for the results? The unequal variance and independence problems mostly make the p-values and confidence intervals less trustworthy, probably a little too small. Elevation gain and waterfalls have p-values way below 0.05, so I'm pretty confident in those. The interaction is the closest call (p = 0.020), so if the p-values are a bit too small, that's the result most likely to not really hold up.
 
 ## Conclusion
 
-So what makes a five-star hike? From this data, the most solid answers are a trail that climbs and a waterfall. Views and route type seem to matter too, especially a view on an out-and-back, but that result is weaker than it first looks. And if you're picking a park, Canyonlands came out on top after adjusting, with Channel Islands and Haleakala right behind it.
+So what makes a five-star hike? From this data, the most solid answers are a trail that climbs and a waterfall. Views and route type seem to matter too, especially a view on an out-and-back, but I'm less sure about that one given the assumption issues. And if you're picking a park, Canyonlands came out on top after adjusting, with Channel Islands and Haleakala right behind it.
